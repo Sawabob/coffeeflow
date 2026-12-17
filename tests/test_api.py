@@ -1,9 +1,11 @@
 """Запуск: python -m unittest discover -v. Також сумісно з pytest."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import json
 import sqlite3
 import tempfile
+from threading import Barrier
 import time
 import unittest
 from unittest.mock import patch
@@ -54,6 +56,14 @@ class APITest(unittest.TestCase):
 
     def order(self, data=None, client=None):
         return self.send('POST','/api/v1/orders', data or self.payload(),client)
+
+    def keyed_order(self, key, data=None, client=None):
+        client = client or self.client
+        return client.post(
+            '/api/v1/orders',
+            json=data if data is not None else self.payload(),
+            headers={'X-CSRFToken': self.csrf(client), 'Idempotency-Key': key},
+        )
 
     def count(self, table):
         assert table in {'orders','order_items','products','categories'}
@@ -216,6 +226,108 @@ class APITest(unittest.TestCase):
         self.assertEqual(self.order(p).status_code,409)
         self.assertEqual(self.count('orders'),0)
         self.assertEqual(self.count('order_items'),0)
+
+    def test_ten_sequential_retries_reuse_order(self):
+        for index in range(10):
+            with self.subTest(index=index):
+                key = f'sequential-{index}'
+                first = self.keyed_order(key)
+                repeat = self.keyed_order(key)
+                self.assertEqual((first.status_code, repeat.status_code), (201, 201))
+                self.assertEqual(first.headers['Location'], repeat.headers['Location'])
+                self.assertEqual(first.json['id'], repeat.json['id'])
+                self.assertEqual(self.count('orders'), index + 1)
+        self.assertEqual(self.count('order_items'), 10)
+
+    def test_ten_concurrent_pairs_reuse_order(self):
+        csrf = self.csrf()
+        cookie = self.client.get_cookie(self.app.config['SESSION_COOKIE_NAME'])
+
+        def submit(key, start):
+            client = self.app.test_client()
+            client.set_cookie(cookie.key, cookie.value)
+            start.wait(timeout=5)
+            response = client.post(
+                '/api/v1/orders',
+                json=self.payload(),
+                headers={'X-CSRFToken': csrf, 'Idempotency-Key': key},
+            )
+            return response.status_code, response.headers.get('Location')
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            for index in range(10):
+                with self.subTest(index=index):
+                    start = Barrier(2)
+                    key = f'concurrent-{index}'
+                    first = executor.submit(submit, key, start)
+                    second = executor.submit(submit, key, start)
+                    replies = [first.result(timeout=10), second.result(timeout=10)]
+                    self.assertEqual(replies[0][0], 201)
+                    self.assertTrue(replies[0][1])
+                    self.assertEqual(replies[0], replies[1])
+                    self.assertEqual(self.count('orders'), index + 1)
+        self.assertEqual(self.count('order_items'), 10)
+
+    def test_idempotency_key_conflict_and_guest_isolation(self):
+        self.assertEqual(self.keyed_order('scoped').status_code, 201)
+        altered = self.payload()
+        altered['items'][0]['quantity'] = 3
+        conflict = self.keyed_order('scoped', altered)
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json['error']['code'], 'idempotency_conflict')
+        self.assertEqual(self.count('orders'), 1)
+
+        other = self.app.test_client()
+        result = self.keyed_order('scoped', altered, client=other)
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(self.count('orders'), 2)
+
+    def test_keyed_replay_after_pickup_expiry_and_stock_change(self):
+        initial = self.keyed_order('late')
+        self.assertEqual(initial.status_code, 201)
+        self.app.config['NOW'] = lambda: NOW + timedelta(days=1)
+        with self.app.app_context():
+            get_db().execute('UPDATE products SET is_available=0 WHERE id=1')
+        repeated = self.keyed_order('late')
+        self.assertEqual(repeated.status_code, 201)
+        self.assertEqual(repeated.headers['Location'], initial.headers['Location'])
+        self.assertEqual(self.count('orders'), 1)
+
+    def test_failed_keyed_order_can_be_retried(self):
+        with self.app.app_context():
+            get_db().execute("""CREATE TRIGGER fail_key BEFORE INSERT ON order_requests
+                BEGIN SELECT RAISE(ABORT,'test failure'); END""")
+        self.assertEqual(self.keyed_order('after-failure').status_code, 409)
+        self.assertEqual(self.count('orders'), 0)
+        self.assertEqual(self.count('order_items'), 0)
+        with self.app.app_context():
+            get_db().execute('DROP TRIGGER fail_key')
+        self.assertEqual(self.keyed_order('after-failure').status_code, 201)
+
+    def test_invalid_idempotency_keys_are_rejected(self):
+        for key in ('', 'two keys', 'x' * 129):
+            with self.subTest(key=key):
+                result = self.keyed_order(key)
+                self.assertEqual(result.status_code, 422)
+                self.assertIn('Idempotency-Key', result.json['error']['fields'])
+        self.assertEqual(self.count('orders'), 0)
+
+    def test_init_db_upgrades_version_one_and_keeps_orders(self):
+        old_order = self.order()
+        with self.app.app_context():
+            db = get_db()
+            db.execute('DROP TABLE order_requests')
+            db.execute('PRAGMA user_version = 1')
+        result = self.app.test_cli_runner().invoke(args=['init-db'])
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(self.client.get(old_order.headers['Location']).status_code, 200)
+        with self.app.app_context():
+            self.assertEqual(get_db().execute('PRAGMA user_version').fetchone()[0], 2)
+        new_order = self.keyed_order('after-migration')
+        repeat = self.keyed_order('after-migration')
+        self.assertEqual(new_order.status_code, 201)
+        self.assertEqual(repeat.headers['Location'], new_order.headers['Location'])
+        self.assertEqual(self.count('orders'), 2)
 
     def test_status_lifecycle_and_terminal_state(self):
         order=self.order().json

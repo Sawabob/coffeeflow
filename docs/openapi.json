@@ -1554,7 +1554,7 @@
     "/orders": {
       "post": {
         "summary": "Створити замовлення",
-        "description": "Доступно гостю зі своєю cookie і CSRF-токеном. Ціна з бази; одна транзакція. До 30 запитів за 15 хвилин на IP. Повторний POST створює нове замовлення.",
+        "description": "Створити замовлення. Доступно гостю зі своєю cookie і CSRF-токеном. Ціна з бази; одна транзакція. До 30 запитів за 15 хвилин на IP. Повтор з тим самим Idempotency-Key і даними повертає наявне замовлення.",
         "security": [
           {
             "cookieSession": [],
@@ -1694,7 +1694,20 @@
             }
           }
         },
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "У межах однієї гостьової сесії повтор з тими самими даними повертає той самий Location. Інші дані з цим ключем дають 409 idempotency_conflict.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {

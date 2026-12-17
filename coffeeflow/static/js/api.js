@@ -23,9 +23,10 @@ async function csrf(force=false) {
   if(!tokenPromise) tokenPromise=raw('/auth/csrf').then(data=>token=data.csrf_token).finally(()=>tokenPromise=null);
   return tokenPromise;
 }
-export async function api(path,{method='GET',body}={}) {
+export async function api(path,{method='GET',body,idempotencyKey}={}) {
   const options={method,headers:{}};
   if(method!=='GET') options.headers['X-CSRFToken']=await csrf();
+  if(idempotencyKey) options.headers['Idempotency-Key']=idempotencyKey;
   if(body!==undefined){options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}
   let result;
   try {result=await raw(path,options);} catch(error) {

@@ -1,4 +1,5 @@
 PRAGMA foreign_keys = ON;
+BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS categories (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE CHECK(length(name) BETWEEN 1 AND 80)
@@ -41,4 +42,12 @@ CREATE TABLE IF NOT EXISTS order_items (
     quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 20),
     UNIQUE(order_id, product_id)
 );
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS order_requests (
+    owner_hash TEXT NOT NULL,
+    request_key TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+    PRIMARY KEY (owner_hash, request_key)
+);
+PRAGMA user_version = 2;
+COMMIT;

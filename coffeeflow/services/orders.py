@@ -1,6 +1,9 @@
+from hashlib import sha256
+import json
+
 from ..db import get_db, transaction
 from ..errors import APIError
-from ..validation import utc_now
+from ..validation import order_fields, utc_now
 
 TRANSITIONS = {
     'new': {'accepted', 'cancelled'},
@@ -25,9 +28,26 @@ def read_order(order_id, owner=None, admin=False, db=None):
     return result
 
 
-def create_order(fields, owner):
-    name, phone, pickup, comment, items = fields
+def create_order(data, owner, request_key=None):
+    if request_key is not None:
+        # Sort object keys so equivalent JSON serialization can be retried.
+        payload = json.dumps(data, sort_keys=True, separators=(',', ':'))
+        request_hash = sha256(payload.encode('utf-8')).hexdigest()
     with transaction() as db:
+        if request_key is not None:
+            existing = db.execute(
+                'SELECT request_hash, order_id FROM order_requests '
+                'WHERE owner_hash=? AND request_key=?',
+                (owner, request_key),
+            ).fetchone()
+            if existing is not None:
+                if existing['request_hash'] != request_hash:
+                    raise APIError(
+                        'idempotency_conflict', 'Ключ уже використано з іншими даними.', 409
+                    )
+                return read_order(existing['order_id'], owner, db=db)
+
+        name, phone, pickup, comment, items = order_fields(data)
         snapshots, total = [], 0
         for product_id, quantity in items:
             p = db.execute('SELECT * FROM products WHERE id=?', (product_id,)).fetchone()
@@ -43,6 +63,12 @@ def create_order(fields, owner):
         db.executemany('''INSERT INTO order_items
             (order_id,product_id,product_name,unit_price_cents,quantity) VALUES (?,?,?,?,?)''',
             [(order_id, *item) for item in snapshots])
+        if request_key is not None:
+            db.execute(
+                'INSERT INTO order_requests (owner_hash, request_key, request_hash, order_id) '
+                'VALUES (?, ?, ?, ?)',
+                (owner, request_key, request_hash, order_id),
+            )
         return read_order(order_id, owner, db=db)
 
 

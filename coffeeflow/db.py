@@ -35,6 +35,6 @@ def transaction():
 def init_db():
     db = get_db()
     version = db.execute('PRAGMA user_version').fetchone()[0]
-    if version not in (0, 1):
+    if version not in (0, 1, 2):
         raise RuntimeError('Непідтримувана версія схеми; потрібна міграція.')
     db.executescript(Path(__file__).with_name('schema.sql').read_text(encoding='utf-8'))

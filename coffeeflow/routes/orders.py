@@ -1,3 +1,5 @@
+import re
+
 from flask import Blueprint, jsonify, g, request
 from .. import validation as v
 from ..db import get_db
@@ -11,7 +13,10 @@ bp = Blueprint('orders', __name__, url_prefix='/api/v1/orders')
 def create():
     data = v.body({'customer_name','phone','pickup_at','comment','items'},
                   {'customer_name','phone','pickup_at','items'})
-    order = service.create_order(v.order_fields(data), owner_hash())
+    request_key = request.headers.get('Idempotency-Key')
+    if request_key is not None and not re.fullmatch(r'[A-Za-z0-9._:-]{1,128}', request_key):
+        v.fail('Idempotency-Key', 'Ключ має містити від 1 до 128 дозволених символів.')
+    order = service.create_order(data, owner_hash(), request_key)
     return jsonify(order), 201, {'Location': f'/api/v1/orders/{order["id"]}'}
 
 

@@ -22,6 +22,40 @@ async function main(){
  await test('Checkout validation blocks invalid phone',async()=>{await page.locator('#checkout-link').click();await page.locator('#checkout-layout').waitFor();await page.locator('[name=customer_name]').fill('Тестовий клієнт');await page.locator('[name=phone]').fill('123');await page.locator('#place-order').click();assert.equal(await page.locator('[name=phone]').evaluate(e=>e.validity.valid),false);assert.ok(page.url().endsWith('/checkout'));await page.locator('[name=phone]').fill('+380501234567');await page.screenshot({path:path.join(shots,'04-checkout.png'),fullPage:true});});
  await test('Server validation retains entered form values',async()=>{const csrf=await context.request.get(base+'/api/v1/auth/csrf');assert.equal(csrf.status(),200);await page.locator('[name=comment]').fill('Рядок 1\nРядок 2');await page.locator('#place-order').click();await page.locator('#form-error').waitFor();assert.equal(await page.locator('[name=customer_name]').inputValue(),'Тестовий клієнт');await page.locator('[name=comment]').fill('');});
  await test('Real checkout creates one order and clears cart',async()=>{let writes=0;page.on('request',r=>{if(r.method()==='POST'&&r.url()===base+'/api/v1/orders')writes++;});await page.locator('#place-order').click();await page.waitForURL(/\/orders\/\d+\?created=1/);await page.locator('.order-card').waitFor();orderURL=page.url().split('?')[0];await text(page,'.order-card','90');assert.equal(writes,1);assert.equal(await page.locator('#cart-count').textContent(),'0');await page.screenshot({path:path.join(shots,'05-order.png'),fullPage:true});});
+ await test('Checkout retry after a lost response returns the original order', async () => {
+  const retryContext = await browser.newContext();
+  try {
+   const retryPage = await retryContext.newPage();
+   await retryPage.goto(base);
+   await retryPage.getByRole('button',{name:'Додати Еспресо до кошика',exact:true}).click();
+   await retryPage.locator('#checkout-link').click();
+   await retryPage.locator('#checkout-layout').waitFor();
+   await retryPage.locator('[name=customer_name]').fill('Тестовий клієнт');
+   await retryPage.locator('[name=phone]').fill('+380501234567');
+
+   const keys = [];
+   let firstOrder;
+   await retryPage.route('**/api/v1/orders', async route => {
+    const headers = await route.request().allHeaders();
+    keys.push(headers['idempotency-key']);
+    if (keys.length !== 1) return route.continue();
+    const firstResponse = await route.fetch();
+    firstOrder = await firstResponse.json();
+    await route.abort('failed');
+   });
+   await retryPage.locator('#place-order').click();
+   await retryPage.locator('#form-error').waitFor();
+   assert.ok(firstOrder?.id);
+
+   await retryPage.locator('#place-order').click();
+   await retryPage.waitForURL(new RegExp('/orders/' + firstOrder.id + '[?]created=1$'));
+   assert.ok(keys[0]);
+   assert.deepEqual(keys, [keys[0], keys[0]]);
+   assert.equal(await retryPage.locator('#cart-count').textContent(), '0');
+  } finally {
+   await retryContext.close();
+  }
+ });
  await test('Other guest cannot see private order',async()=>{const other=await browser.newContext();const p=await other.newPage();await p.goto(orderURL);await text(p,'#orders-list','недоступне');await other.close();});
  await test('Wrong admin password and successful login',async()=>{await page.goto(base+'/admin');await page.locator('#login-form').waitFor();await page.locator('[name=username]').fill('tester');await page.locator('[name=password]').fill('wrong');await page.locator('#login-form button').click();await text(page,'#login-error','Неправильний');await page.locator('[name=password]').fill('Ui-test-only-2026!');await page.locator('#login-form button').click();await page.locator('#admin-app').waitFor();await page.locator('#admin-orders-list .order-card').first().waitFor();});
  await test('Admin changes order status through PATCH',async()=>{const id=new URL(orderURL).pathname.split('/').pop();await page.locator(`[data-status=accepted][data-id="${id}"]`).click();await text(page,`[data-order="${id}"] .badge`,'Прийнято');await page.screenshot({path:path.join(shots,'06-admin-orders.png'),fullPage:true});});
