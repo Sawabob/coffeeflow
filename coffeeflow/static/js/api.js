@@ -39,6 +39,13 @@ export async function api(path,{method='GET',body}={}) {
   return result;
 }
 export async function all(path) {
-  const items=[];let offset=0;
-  while(true){const data=await api(`${path}${path.includes('?')?'&':'?'}limit=100&offset=${offset}`);items.push(...data.items);offset+=data.items.length;if(offset>=data.total||!data.items.length) return items;}
+  const items = [];
+  let offset = 0;
+  while (true) {
+    const separator = path.includes('?') ? '&' : '?';
+    const data = await api(`${path}${separator}limit=100&offset=${offset}`);
+    items.push(...data.items);
+    offset += data.items.length;
+    if (offset >= data.total || !data.items.length) return items;
+  }
 }
