@@ -30,8 +30,12 @@ def list_orders():
     clause, params = (' WHERE status=?', [status]) if status else ('', [])
     db = get_db()
     total = db.execute('SELECT COUNT(*) FROM orders' + clause, params).fetchone()[0]
-    rows = db.execute('SELECT id FROM orders' + clause + ' ORDER BY id DESC LIMIT ? OFFSET ?', (*params, limit, offset))
-    return jsonify(items=[service.read_order(r['id'], admin=True) for r in rows], total=total, limit=limit, offset=offset)
+    rows = db.execute(
+        'SELECT id FROM orders' + clause + ' ORDER BY id DESC LIMIT ? OFFSET ?',
+        (*params, limit, offset),
+    )
+    items = [service.read_order(row['id'], admin=True) for row in rows]
+    return jsonify(items=items, total=total, limit=limit, offset=offset)
 
 
 @bp.patch('/<int:order_id>')
