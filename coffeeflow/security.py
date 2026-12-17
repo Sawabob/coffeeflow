@@ -84,7 +84,10 @@ def install_security(app):
             limits = {'/api/v1/auth/login': 10, '/api/v1/orders': 30}
             if request.path in limits:
                 app.extensions['rate_limiter'].check(
-                    (request.path, request.remote_addr), limits[request.path], 900)
+                    (request.path, request.remote_addr),
+                    limits[request.path],
+                    900,
+                )
         if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
             token = request.headers.get('X-CSRFToken', '')
             try:
