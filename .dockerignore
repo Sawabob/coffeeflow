@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!requirements.txt
+!requirements-serve.txt
+!wsgi.py
+!coffeeflow/
+!coffeeflow/**
+!docs/
+!docs/openapi.json
+**/__pycache__
+**/*.pyc

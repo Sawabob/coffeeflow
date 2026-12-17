@@ -43,6 +43,33 @@ py -3.11 -m venv .venv
 
 Не відкривайте HTML-шаблони подвійним натисканням: їх формує Flask. Локальна база та секрет створюються в `instance` і не входять до архіву. `init-db` не видаляє наявні дані, а `seed-demo` призначений для порожнього каталогу. Після оновлення до версії із захистом від повторів виконайте `flask --app coffeeflow init-db` перед запуском. Команда додасть таблицю ключів і збереже наявні замовлення. Попередню базу переносіть лише після зупинки обох серверів, зберігши резервну копію.
 
+## Запуск у Docker
+
+Створіть локальний `.env` на основі `.env.example`. Задайте випадковий `COFFEEFLOW_SECRET_KEY` із щонайменше 32 символів. Наприклад, у PowerShell можна записати згенероване значення без виведення на екран.
+
+```powershell
+$coffeeKey = python -c "import secrets; print(secrets.token_hex(32))"
+(Get-Content -Raw .env.example).Replace('COFFEEFLOW_SECRET_KEY=', "COFFEEFLOW_SECRET_KEY=$coffeeKey") | Set-Content -Encoding ascii .env
+docker compose up --build --detach
+```
+
+За типовим налаштуванням застосунок доступний на `http://127.0.0.1:8080`, перевірка готовності на `/api/v1/health`. SQLite працює як вбудована база. Сервіс `db-init` готує схему в іменованому томі, після чого `app` запускає Waitress. `docker compose down` зупиняє середовище зі збереженням тому.
+
+### Змінні середовища
+
+| Змінна | Призначення |
+| --- | --- |
+| `COFFEEFLOW_SECRET_KEY` | Секрет підпису сесій. Обов’язковий у production. |
+| `COFFEEFLOW_ENV` | Значення `production` вимикає відладку й вмикає журнал запитів. |
+| `COFFEEFLOW_DATABASE` | Шлях до файла SQLite. Типово використовується каталог застосунку `instance`. |
+| `COFFEEFLOW_DEMO` | Значення `1` додає демоменю до порожньої бази й показує попередження про навчальний режим. |
+| `COFFEEFLOW_HTTPS` | `1` для захищених cookie на HTTPS. Для локального HTTP в Compose задано `0`. |
+| `COFFEEFLOW_PORT` / `PORT` | Порт на хості Compose / порт WSGI всередині контейнера. |
+
+### Публічний навчальний стенд
+
+Для Docker Web Service на Render виберіть гілку з `Dockerfile` і тариф Free. Укажіть `COFFEEFLOW_ENV=production`, `COFFEEFLOW_HTTPS=1`, `COFFEEFLOW_DEMO=1` і згенерований секрет `COFFEEFLOW_SECRET_KEY`. Як шлях перевірки готовності використайте `/api/v1/health`. Порт `PORT` задає платформа. На Free локальна SQLite може скидатися після перезапуску або нового розгортання. Використовуйте стенд для демонстрації з вигаданими даними.
+
 ## Перевірки
 
 Python:

@@ -31,10 +31,14 @@ def register_cli(app):
         click.echo('Administrator created.')
 
     @app.cli.command('seed-demo')
-    def seed_demo():
+    @click.option('--if-empty', is_flag=True, help='Skip a catalog that already contains data.')
+    def seed_demo(if_empty):
         """Додати навчальне меню тільки до порожнього каталогу."""
         with transaction() as db:
             if db.execute('SELECT 1 FROM categories LIMIT 1').fetchone():
+                if if_empty:
+                    click.echo('Demo seeding skipped: existing catalog kept.')
+                    return
                 raise click.ClickException('Catalog is not empty; existing data kept.')
             coffee = db.execute('INSERT INTO categories(name) VALUES (?)', ('Кава',)).lastrowid
             desserts = db.execute('INSERT INTO categories(name) VALUES (?)', ('Десерти',)).lastrowid

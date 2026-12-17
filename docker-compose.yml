@@ -1,0 +1,31 @@
+x-coffeeflow: &coffeeflow
+  build: .
+  image: coffeeflow:practice-17
+  env_file: .env
+  volumes:
+    - sqlite-data:/app/instance
+
+services:
+  db-init:
+    <<: *coffeeflow
+    command: ["python", "-m", "flask", "--app", "coffeeflow", "init-db"]
+    healthcheck:
+      disable: true
+  app:
+    <<: *coffeeflow
+    environment:
+      PORT: "8080"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${COFFEEFLOW_PORT:-8080}:8080"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+volumes:
+  sqlite-data:

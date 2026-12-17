@@ -17,7 +17,12 @@
       {% if page != 'admin' %}<a class="cart-link" href="/checkout">Кошик <span id="cart-count">0</span></a>{% endif %}
     </nav>
   </div></header>
-  <main id="main" class="container">{% block content %}{% endblock %}</main>
+  <main id="main" class="container">
+    {% if config.DEMO_MODE %}
+    <p class="message" role="note"><strong>Навчальний стенд.</strong> Використовуйте лише вигадані імена й телефони. Дані демонстрації можуть скидатися.</p>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
   <footer class="footer container"><span class="footer-brand">CoffeeFlow <span>Маленька пауза. Хороша кава.</span></span><a href="/admin">Для працівників ↗</a></footer>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <noscript><p class="message error">Для роботи меню та замовлень увімкніть JavaScript у браузері.</p></noscript>
