@@ -36,9 +36,12 @@ def create_order(fields, owner):
                                {'product_id': product_id})
             total += p['price_cents'] * quantity
             snapshots.append((product_id, p['name'], p['price_cents'], quantity))
-        cur = db.execute('''INSERT INTO orders
+        cur = db.execute(
+            '''INSERT INTO orders
             (owner_hash,customer_name,phone,pickup_at,comment,total_cents,created_at)
-            VALUES (?,?,?,?,?,?,?)''', (owner, name, phone, pickup, comment, total, utc_now().isoformat()))
+            VALUES (?,?,?,?,?,?,?)''',
+            (owner, name, phone, pickup, comment, total, utc_now().isoformat()),
+        )
         order_id = cur.lastrowid
         db.executemany('''INSERT INTO order_items
             (order_id,product_id,product_name,unit_price_cents,quantity) VALUES (?,?,?,?,?)''',
